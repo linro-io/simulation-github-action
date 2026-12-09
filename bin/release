@@ -3,55 +3,71 @@
 #
 #   bin/release vX.Y.Z NOTES.md
 #
-# 1. Tags vX.Y.Z on origin/main (annotated) and pushes it.
-# 2. Moves the major tag (v2) to it. Callers pinning @v2 get the release.
+# 1. Tags vX.Y.Z (annotated) on origin/main and pushes it.
+# 2. Points the major tag (v2) at the same commit. Callers pinning @v2 get it.
 # 3. Publishes the GitHub release with NOTES.md as its body.
 # 4. Opens a PR that re-pins every README example to the release's commit SHA
-#    (bin/pin-examples --set), so the docs always show the newest release in
-#    the form `@<sha> # vX.Y.Z`.
+#    (bin/pin-examples --set), so the docs always show the newest release as
+#    `@<sha> # vX.Y.Z`.
 #
 # Why a script and not a workflow: GitHub-hosted runners cannot write to
 # linro-io repositories (IP allow list; see .github/workflows/release.yml).
-# The release workflow still verifies the major tag after the fact.
+# The release workflow still checks the major tag after the fact.
 #
-# Steps are idempotent where they can be: rerunning after a failure skips a tag
-# that already points at the right commit, a release that already exists, and a
-# re-pin that changes nothing.
+# Rerunning after a failure finishes the release: every step reads the
+# REMOTE's state and skips what is already done. A release tag that already
+# exists is accepted while it is on origin/main's history (main may have moved
+# on since); it is never moved.
 set -euo pipefail
 
 usage() { echo "usage: bin/release vX.Y.Z NOTES.md" >&2; exit 2; }
 [ $# -eq 2 ] || usage
-TAG=$1 NOTES=$2
+TAG=$1
+NOTES=$(realpath "$2" 2>/dev/null || true)
 [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error: $TAG is not vX.Y.Z" >&2; exit 2; }
-[ -s "$NOTES" ] || { echo "error: $NOTES is missing or empty" >&2; exit 2; }
+[ -n "$NOTES" ] && [ -s "$NOTES" ] || { echo "error: $2 is missing or empty" >&2; exit 2; }
 MAJOR=${TAG%%.*}
 
 cd "$(git rev-parse --show-toplevel)"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "error: the working tree has changes; commit or stash them" >&2; exit 1; }
 
-git fetch -q origin main --tags --force
-TARGET=$(git rev-parse origin/main)
+# Return to where we started, whatever happens below.
+START=$(git symbolic-ref -q --short HEAD || git rev-parse HEAD)
+restore() { git switch -q "$START" 2>/dev/null || git switch -q --detach "$START" 2>/dev/null || true; }
+trap restore EXIT
+
+# The commit a tag points at ON THE REMOTE, peeled through an annotated tag.
+remote_commit() {
+  git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}" |
+    awk -v peeled="refs/tags/$1^{}" -v plain="refs/tags/$1" '
+      $2 == peeled { p = $1 } $2 == plain { r = $1 }
+      END { print (p != "" ? p : r) }'
+}
+
+git fetch -q origin main
+MAIN=$(git rev-parse origin/main)
 
 # 1. The release tag.
-existing=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)
-if [ -z "$existing" ]; then
-  git tag -a "$TAG" -m "$TAG" "$TARGET"
+SHA=$(remote_commit "$TAG")
+if [ -z "$SHA" ]; then
+  # A local tag left by an earlier failed push would make `git tag` refuse;
+  # it never reached anyone, so replace it.
+  git tag -f -a "$TAG" -m "$TAG" "$MAIN" >/dev/null
   git push -q origin "refs/tags/$TAG"
-  echo "tagged $TAG at $TARGET"
-elif [ "$existing" = "$TARGET" ]; then
-  echo "$TAG already at $TARGET"
+  SHA=$MAIN
+  echo "tagged $TAG at $SHA"
+elif git fetch -q --force origin "refs/tags/$TAG:refs/tags/$TAG" && git merge-base --is-ancestor "$SHA" "$MAIN"; then
+  echo "$TAG already at $SHA"
 else
-  # A release tag never moves: someone may already pin its SHA.
-  echo "error: $TAG already exists at $existing, not origin/main ($TARGET)." >&2
+  echo "error: $TAG already exists at $SHA, which is not on origin/main." >&2
   echo "       Release tags are never moved; pick the next version." >&2
   exit 1
 fi
-SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
 
-# 2. The major tag.
-if [ "$(git rev-parse -q --verify "refs/tags/$MAJOR^{commit}" || true)" != "$SHA" ]; then
-  git tag -f -a "$MAJOR" -m "$MAJOR -> $TAG" "$SHA" >/dev/null
-  git push -q -f origin "refs/tags/$MAJOR"
+# 2. The major tag: lightweight, on the release's commit, as Actions resolves
+#    it and as .github/workflows/release.yml's fix instructions create it.
+if [ "$(remote_commit "$MAJOR")" != "$SHA" ]; then
+  git push -q -f origin "$SHA:refs/tags/$MAJOR"
   echo "moved $MAJOR to $TAG"
 else
   echo "$MAJOR already at $TAG"
@@ -67,12 +83,11 @@ fi
 
 # 4. Re-pin the examples, on a branch from origin/main.
 BRANCH="release/pin-$TAG"
-start=$(git rev-parse --abbrev-ref HEAD)
 git switch -q -C "$BRANCH" origin/main
 bin/pin-examples --set "$TAG"
 if git diff --quiet; then
   echo "examples already pin $TAG"
-  git switch -q "$start"
+  restore
   git branch -q -D "$BRANCH"
   exit 0
 fi
@@ -80,13 +95,10 @@ bin/pin-examples --check
 git commit -q -am "Pin the examples to $TAG ($SHA)"
 git push -q -f -u origin "$BRANCH"
 if [ "$(gh pr view "$BRANCH" --json state --jq .state 2>/dev/null || true)" = OPEN ]; then
-  echo "updated the open PR for $BRANCH: $(gh pr view "$BRANCH" --json url --jq .url)"
-  git switch -q "$start"
-  exit 0
+  echo "updated the open PR: $(gh pr view "$BRANCH" --json url --jq .url)"
+else
+  gh pr create --base main --head "$BRANCH" \
+    --title "Pin the examples to $TAG" \
+    --body "Re-pins every README example to \`$TAG\` (\`$SHA\`), the commit the tag points at. Generated by \`bin/release\`; \`bin/pin-examples --check\` passes on this branch."
 fi
-gh pr create --base main --head "$BRANCH" \
-  --title "Pin the examples to $TAG" \
-  --body "Re-pins every README example to \`$TAG\` (\`$SHA\`), the commit the tag points at. Generated by \`bin/release\`; \`bin/pin-examples --check\` passes on this branch." \
-  2>/dev/null | tail -1
-git switch -q "$start"
-echo "done: merge the PR above to show $TAG in the docs"
+echo "done: merge the pin PR to show $TAG in the docs"

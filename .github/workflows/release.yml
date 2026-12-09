@@ -59,8 +59,21 @@ jobs:
           # Read the remote WITHOUT credentials. The repository is public, so an
           # anonymous read needs no token — and a token is exactly what the IP
           # allow list refuses from this runner.
-          want=$(git ls-remote "$REPO_URL" "refs/tags/${TAG}"    | cut -f1)
-          have=$(git ls-remote "$REPO_URL" "refs/tags/${major}"  | cut -f1)
+          #
+          # Compare the COMMITS the two tags point at, not the tag refs: an
+          # annotated tag's ref is a tag object with a hash of its own, so two
+          # annotated tags on the same commit never have equal ref hashes.
+          # `refs/tags/X^{}` is the peeled commit of an annotated tag; a
+          # lightweight tag has no such line and its ref is the commit itself.
+          commit_of() {
+            local out
+            out=$(git ls-remote "$REPO_URL" "refs/tags/$1" "refs/tags/$1^{}")
+            printf '%s\n' "$out" | awk -v peeled="refs/tags/$1^{}" -v plain="refs/tags/$1" '
+              $2 == peeled { p = $1 } $2 == plain { r = $1 }
+              END { print (p != "" ? p : r) }'
+          }
+          want=$(commit_of "${TAG}")
+          have=$(commit_of "${major}")
 
           if [ -z "$want" ]; then
             echo "::error::${TAG} does not exist on the remote, which should be impossible for a published release."
