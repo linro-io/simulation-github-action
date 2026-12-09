@@ -113,10 +113,14 @@ inputs:
     default: ""
   organization:
     description: >-
-      GCP organization id (123 or organizations/123), for an
-      organization-level resource whose parent is a folder, a project, or
-      unknown until apply. A fallback, not an override: a resource that states
-      its organization wins, and a contradiction refuses the run.
+      Organization for organization-level resources. GCP: the organization
+      id (123 or organizations/123), for a resource whose parent is a folder,
+      a project, or unknown until apply. AWS (from CLI v0.6.48): the
+      organization id (o-...), for service control policies, their
+      attachments and delegated administrators, which a create never states.
+      One run takes one organization. A fallback, not an
+      override: a resource that states its organization wins, and a
+      contradiction refuses the run.
     required: false
     default: ""
   domain:

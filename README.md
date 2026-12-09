@@ -96,7 +96,7 @@ below.
 | `account` | | AWS account the resources deploy to. |
 | `region` | | AWS region. |
 | `project` | | GCP project, for a GCP resource whose plan states none. A fallback, not an override: one that contradicts the project a provider states refuses the run. See [GCP](#gcp). |
-| `organization` | | GCP organization (`123` or `organizations/123`), for an organization-level resource whose parent is a folder, a project, or unknown until apply. A fallback, not an override: one that contradicts the organization a resource states refuses the run. See [GCP](#gcp). |
+| `organization` | | Organization for organization-level resources. GCP: `123` or `organizations/123`, for a resource whose parent is a folder, a project, or unknown until apply (see [GCP](#gcp)). AWS (from CLI **v0.6.48**): `o-…`, for service control policies, their attachments and delegated administrators, which a create never states. One run takes one organization, so a plan needing both an AWS and a GCP one is two runs. A fallback, not an override: one that contradicts the organization a resource states refuses the run. |
 | `domain` | | T Cloud Public domain: the 32-hex id or the account name. Must match your connector's spelling exactly — see below. |
 | `stack-export` | | `pulumi stack export` document, to recover the account/region a preview cannot carry. A scope hint — its resources are **not** simulated. |
 | `allow-mock-account` | `false` | Submit with no resolved account. Identities are then derived from a placeholder, so nothing matches your real inventory. Not for a gate. |
@@ -153,6 +153,7 @@ The current rules, per provider:
 | AWS account | an `assume_role` role ARN in the provider config, `stack-export`, then `account` |
 | GCP project | the resource's own `project`, then a constant `project` in **its** provider block (a Pulumi preview: an explicit provider's `project` input; for a default provider only, the stack's `gcp:project` / `google-native:project`), then `project` |
 | GCP organization | the resource's own `org_id` / `organization` / `organizations/…` parent, then `organization` |
+| AWS organization (service control policies, their attachments, delegated administrators; CLI v0.6.48+) | an `o-…` id or Organizations ARN in the resource's own `arn` or `id` (for an existing resource, also its prior state), then `organization`. A create states none. Without either, the resource is skipped with a reason. |
 | T Cloud Public domain | a constant `domain_id`/`domain_name` in the `opentelekomcloud` provider block, then `domain`. **That is all.** |
 
 And only a value **written in the provider block** reaches the plan. A provider
