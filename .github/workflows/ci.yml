@@ -44,6 +44,16 @@ jobs:
         with:
           files: ".github/workflows/*.yml"
 
+      - name: The examples pin a release by its commit SHA
+        # Readers copy the examples as they are. Each one must pin a full
+        # commit SHA, and it must be the commit of the release its `# vX.Y.Z`
+        # comment names, or Dependabot and Renovate update the wrong thing.
+        # bin/release re-pins them to every new release.
+        run: bin/pin-examples --check
+
+      - name: shellcheck bin/release
+        run: shellcheck --severity=warning bin/release
+
       - name: shellcheck the composite steps
         run: |
           # actionlint shellchecks `run:` blocks in workflows, but a composite

@@ -31,7 +31,7 @@ jobs:
           terraform plan -out=tfplan
           terraform show -json tfplan > plan.json
 
-      - uses: linro-io/simulation-github-action@v2
+      - uses: linro-io/simulation-github-action@f816cef7790360799a0ccfa6a47f0780399c7dab # v2.0.3
         with:
           plan: plan.json
           server: ${{ vars.LINRO_SERVER }}      # https://acme.linro.app
@@ -176,7 +176,7 @@ describes a world that does not exist.
 Read the value off the connector — do not retype what you think you configured:
 
 ```yaml
-      - uses: linro-io/simulation-github-action@v2
+      - uses: linro-io/simulation-github-action@f816cef7790360799a0ccfa6a47f0780399c7dab # v2.0.3
         with:
           plan: infra/plan.json
           server: ${{ vars.LINRO_SERVER }}
@@ -197,7 +197,7 @@ simulation with one verdict, so a change spanning both tools gets a single
 answer instead of one per tool:
 
 ```yaml
-      - uses: linro-io/simulation-github-action@v2
+      - uses: linro-io/simulation-github-action@f816cef7790360799a0ccfa6a47f0780399c7dab # v2.0.3
         with:
           plan: |
             infra/plan.json
@@ -227,7 +227,7 @@ checking anything more.
         env:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_PASSPHRASE }}
 
-      - uses: linro-io/simulation-github-action@v2
+      - uses: linro-io/simulation-github-action@f816cef7790360799a0ccfa6a47f0780399c7dab # v2.0.3
         with:
           preview: infra/preview.json
           server: ${{ vars.LINRO_SERVER }}
@@ -243,7 +243,7 @@ dialects: Terraform (`google`, `google-beta`), Pulumi `gcp` and Pulumi
 `google-native`. The action's default `version` predates this, so set it.
 
 ```yaml
-      - uses: linro-io/simulation-github-action@v2
+      - uses: linro-io/simulation-github-action@f816cef7790360799a0ccfa6a47f0780399c7dab # v2.0.3
         with:
           version: v0.6.27
           plan: plan.json
@@ -282,7 +282,7 @@ dialects: Terraform (`google`, `google-beta`), Pulumi `gcp` and Pulumi
 ## Seeing what a simulation would send
 
 ```yaml
-      - uses: linro-io/simulation-github-action@v2
+      - uses: linro-io/simulation-github-action@f816cef7790360799a0ccfa6a47f0780399c7dab # v2.0.3
         with:
           plan: plan.json
           server: ${{ vars.LINRO_SERVER }}
@@ -321,8 +321,23 @@ download, retries included, has one 10-minute deadline.
 
 ## Versioning
 
-Pin the action to a major (`@v2`) for automatic fixes, or to an exact release
-for full reproducibility. The `version` input pins the **CLI**, independently.
+The examples pin the action to the full commit SHA of a release, with the
+release in a comment:
+
+```yaml
+- uses: linro-io/simulation-github-action@<commit sha> # vX.Y.Z
+```
+
+A tag can be moved after you reviewed it; a commit cannot. The examples in
+this README always name the newest release, and the SHA is the commit its tag
+points at (`git ls-remote https://github.com/linro-io/simulation-github-action
+refs/tags/vX.Y.Z^{}`). Dependabot (`package-ecosystem: github-actions`) and
+Renovate recognise this form and update the SHA and the comment together, so a
+SHA pin does not mean missing fixes.
+
+If you prefer automatic fixes without a bot, pin the major instead
+(`@v2`), which always points at the newest v2 release. The `version` input
+pins the **CLI**, independently.
 Both are pinned by default; `version: latest` tracks your marketplace, which is
 convenient and means a green run stops being evidence about any particular
 build.
